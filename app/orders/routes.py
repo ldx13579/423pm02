@@ -53,12 +53,23 @@ def create_order():
                 'message': f'坐标参数错误: {error_msg}'
             }), 400
     
+    service_area_id = data.get('service_area_id')
+    if service_area_id is not None:
+        from app.models import ServiceArea
+        service_area = ServiceArea.query.get(service_area_id)
+        if not service_area:
+            return jsonify({
+                'success': False,
+                'message': '指定的服务区域不存在'
+            }), 400
+    
     order_no = generate_order_no()
     
     order = Order(
         order_no=order_no,
         user_id=user.id,
         service_type_id=data.get('service_type_id'),
+        service_area_id=service_area_id,
         title=data['title'],
         description=data.get('description', ''),
         service_address=data['service_address'],
@@ -117,6 +128,7 @@ def get_order_detail(order_id):
             }), 403
     
     service_type = order.service_type
+    service_area = order.service_area
     user_info = order.user
     assigned_worker = None
     
@@ -180,6 +192,13 @@ def get_order_detail(order_id):
                 'id': service_type.id if service_type else None,
                 'name': service_type.name if service_type else None
             },
+            'service_area': {
+                'id': service_area.id if service_area else None,
+                'province': service_area.province if service_area else None,
+                'city': service_area.city if service_area else None,
+                'district': service_area.district if service_area else None,
+                'full_name': service_area.full_name() if service_area else None
+            } if service_area else None,
             'service_address': order.service_address,
             'service_latitude': order.service_latitude,
             'service_longitude': order.service_longitude,

@@ -132,6 +132,8 @@ class ServiceArea(db.Model):
     def full_name(self):
         return f"{self.province}{self.city}{self.district}"
     
+    orders = db.relationship('Order', backref='service_area', lazy='dynamic')
+    
     def __repr__(self):
         return f'<ServiceArea {self.full_name()}>'
 
@@ -143,6 +145,7 @@ class Order(db.Model):
     
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     service_type_id = db.Column(db.Integer, db.ForeignKey('service_types.id'))
+    service_area_id = db.Column(db.Integer, db.ForeignKey('service_areas.id'))
     assigned_worker_id = db.Column(db.Integer, db.ForeignKey('worker_profiles.id'))
     
     title = db.Column(db.String(128))

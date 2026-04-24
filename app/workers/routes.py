@@ -31,11 +31,21 @@ def get_available_orders():
     if wp.service_types:
         query = query.filter(Order.service_type_id.in_(wp.service_types))
     
+    if wp.service_areas:
+        from sqlalchemy import or_
+        query = query.filter(
+            or_(
+                Order.service_area_id.in_(wp.service_areas),
+                Order.service_area_id.is_(None)
+            )
+        )
+    
     orders = query.order_by(Order.created_at.desc()).all()
     
     result = []
     for order in orders:
         service_type = order.service_type
+        service_area = order.service_area
         user_info = order.user
         
         existing_bid = Bid.query.filter_by(
@@ -52,6 +62,13 @@ def get_available_orders():
                 'id': service_type.id if service_type else None,
                 'name': service_type.name if service_type else None
             },
+            'service_area': {
+                'id': service_area.id if service_area else None,
+                'province': service_area.province if service_area else None,
+                'city': service_area.city if service_area else None,
+                'district': service_area.district if service_area else None,
+                'full_name': service_area.full_name() if service_area else None
+            } if service_area else None,
             'service_address': order.service_address,
             'service_latitude': order.service_latitude,
             'service_longitude': order.service_longitude,
@@ -309,8 +326,21 @@ def order_checkout(order_id):
     
     if order.actual_start_time and order.actual_end_time:
         duration = (order.actual_end_time - order.actual_start_time).total_seconds() / 3600
+        
         if not order.total_amount or order.total_amount <= 0:
-            order.total_amount = wp.hourly_rate * duration
+            selected_bid = Bid.query.filter_by(
+                order_id=order.id,
+                worker_id=wp.id,
+                is_selected=True
+            ).first()
+            
+            if selected_bid:
+                order.total_amount = selected_bid.bid_amount
+            else:
+                return jsonify({
+                    'success': False,
+                    'message': '订单金额未设置，无法完成签退'
+                }), 400
     
     db.session.add(tracking)
     db.session.commit()
