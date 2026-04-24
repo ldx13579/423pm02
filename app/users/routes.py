@@ -2,7 +2,7 @@ from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from app.users import users
 from app import db
-from app.models import User, WorkerProfile, Order
+from app.models import User, WorkerProfile, Order, utcnow
 
 @users.route('/become-worker', methods=['POST'])
 @jwt_required()
@@ -296,8 +296,7 @@ def verify_worker(worker_id):
     worker.verification_status = status
     worker.verification_remark = remark
     if status == 'approved':
-        from datetime import datetime
-        worker.verified_at = datetime.utcnow()
+        worker.verified_at = utcnow()
     
     db.session.commit()
     

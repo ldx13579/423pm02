@@ -1,7 +1,18 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from app import db
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_login import UserMixin
+
+
+def utcnow() -> datetime:
+    """
+    获取当前UTC时间，返回带时区信息的datetime对象。
+    替代 utcnow()，解决时区隐式转换的隐患。
+    
+    注意：SQLite不支持带时区的DateTime字段，所以存储时会去除时区信息，
+    但统一使用UTC时间确保一致性。
+    """
+    return datetime.now(timezone.utc)
 
 class User(UserMixin, db.Model):
     __tablename__ = 'users'
@@ -18,8 +29,8 @@ class User(UserMixin, db.Model):
     real_name = db.Column(db.String(64))
     id_card = db.Column(db.String(20))
     
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     
     worker_profile = db.relationship('WorkerProfile', backref='user', uselist=False, lazy=True)
     orders = db.relationship('Order', backref='user', lazy='dynamic')
@@ -67,8 +78,8 @@ class WorkerProfile(db.Model):
     
     is_available = db.Column(db.Boolean, default=True)
     
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     
     bids = db.relationship('Bid', backref='worker', lazy='dynamic')
     service_tracking = db.relationship('ServiceTracking', backref='worker', lazy='dynamic')
@@ -93,8 +104,8 @@ class ServiceType(db.Model):
     is_active = db.Column(db.Boolean, default=True)
     sort_order = db.Column(db.Integer, default=0)
     
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     
     orders = db.relationship('Order', backref='service_type', lazy='dynamic')
     
@@ -115,8 +126,8 @@ class ServiceArea(db.Model):
     
     is_active = db.Column(db.Boolean, default=True)
     
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     
     def full_name(self):
         return f"{self.province}{self.city}{self.district}"
@@ -154,8 +165,8 @@ class Order(db.Model):
     
     status = db.Column(db.String(20), default='pending')
     
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     
     bids = db.relationship('Bid', backref='order', lazy='dynamic')
     service_tracking = db.relationship('ServiceTracking', backref='order', lazy='dynamic')
@@ -185,8 +196,8 @@ class Bid(db.Model):
     
     status = db.Column(db.String(20), default='active')
     
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     
     __table_args__ = (
         db.UniqueConstraint('order_id', 'worker_id', name='_order_worker_uc'),
@@ -212,7 +223,7 @@ class ServiceTracking(db.Model):
     remark = db.Column(db.String(256))
     photos = db.Column(db.JSON)
     
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
     
     def __repr__(self):
         return f'<ServiceTracking {self.id} Order {self.order_id}>'
@@ -235,8 +246,8 @@ class Payment(db.Model):
     
     remark = db.Column(db.String(256))
     
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     
     def generate_payment_no(self):
         now = datetime.now()
@@ -270,8 +281,8 @@ class Settlement(db.Model):
     status = db.Column(db.String(20), default='pending')
     paid_at = db.Column(db.DateTime)
     
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     
     def generate_settlement_no(self):
         now = datetime.now()

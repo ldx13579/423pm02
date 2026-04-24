@@ -2,7 +2,8 @@ from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from app.workers import workers
 from app import db
-from app.models import User, WorkerProfile, Order, Bid, ServiceTracking
+from app.models import User, WorkerProfile, Order, Bid, ServiceTracking, utcnow
+from app.utils import validate_coordinates
 from datetime import datetime
 
 @workers.route('/available-orders', methods=['GET'])
@@ -212,18 +213,28 @@ def order_checkin(order_id):
     
     data = request.get_json()
     
+    latitude = data.get('latitude')
+    longitude = data.get('longitude')
+    if latitude is not None or longitude is not None:
+        is_valid, error_msg = validate_coordinates(latitude, longitude)
+        if not is_valid:
+            return jsonify({
+                'success': False,
+                'message': f'GPS坐标错误: {error_msg}'
+            }), 400
+    
     tracking = ServiceTracking(
         order_id=order.id,
         worker_id=wp.id,
         track_type='checkin',
-        latitude=data.get('latitude'),
-        longitude=data.get('longitude'),
-        checkin_time=datetime.utcnow(),
+        latitude=latitude,
+        longitude=longitude,
+        checkin_time=utcnow(),
         remark=data.get('remark'),
         photos=data.get('photos')
     )
     
-    order.actual_start_time = datetime.utcnow()
+    order.actual_start_time = utcnow()
     order.status = 'in_progress'
     
     db.session.add(tracking)
@@ -272,18 +283,28 @@ def order_checkout(order_id):
     
     data = request.get_json()
     
+    latitude = data.get('latitude')
+    longitude = data.get('longitude')
+    if latitude is not None or longitude is not None:
+        is_valid, error_msg = validate_coordinates(latitude, longitude)
+        if not is_valid:
+            return jsonify({
+                'success': False,
+                'message': f'GPS坐标错误: {error_msg}'
+            }), 400
+    
     tracking = ServiceTracking(
         order_id=order.id,
         worker_id=wp.id,
         track_type='checkout',
-        latitude=data.get('latitude'),
-        longitude=data.get('longitude'),
-        checkout_time=datetime.utcnow(),
+        latitude=latitude,
+        longitude=longitude,
+        checkout_time=utcnow(),
         remark=data.get('remark'),
         photos=data.get('photos')
     )
     
-    order.actual_end_time = datetime.utcnow()
+    order.actual_end_time = utcnow()
     order.status = 'completed'
     
     if order.actual_start_time and order.actual_end_time:
@@ -338,12 +359,21 @@ def update_gps(order_id):
     
     data = request.get_json()
     
+    latitude = data.get('latitude')
+    longitude = data.get('longitude')
+    is_valid, error_msg = validate_coordinates(latitude, longitude)
+    if not is_valid:
+        return jsonify({
+            'success': False,
+            'message': f'GPS坐标错误: {error_msg}'
+        }), 400
+    
     tracking = ServiceTracking(
         order_id=order.id,
         worker_id=wp.id,
         track_type='gps',
-        latitude=data.get('latitude'),
-        longitude=data.get('longitude')
+        latitude=latitude,
+        longitude=longitude
     )
     
     db.session.add(tracking)

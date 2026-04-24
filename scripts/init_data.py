@@ -4,8 +4,8 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import create_app, db
-from app.models import ServiceType, ServiceArea, User, WorkerProfile
-from datetime import datetime
+from app.models import ServiceType, ServiceArea, User, WorkerProfile, utcnow
+from app.utils import validate_coordinates
 
 def init_service_types():
     service_types = [
@@ -42,7 +42,19 @@ def init_service_areas():
         {'province': '广东省', 'city': '深圳市', 'district': '南山区', 'address': '深圳市南山区', 'latitude': 22.54, 'longitude': 113.93},
     ]
     
+    valid_areas = []
     for area_data in areas:
+        lat = area_data.get('latitude')
+        lon = area_data.get('longitude')
+        
+        is_valid, error_msg = validate_coordinates(lat, lon)
+        if not is_valid:
+            print(f'[警告] 跳过无效区域 {area_data["province"]} {area_data["city"]} {area_data["district"]}: {error_msg}')
+            continue
+        
+        valid_areas.append(area_data)
+    
+    for area_data in valid_areas:
         existing = ServiceArea.query.filter_by(
             province=area_data['province'],
             city=area_data['city'],
@@ -98,8 +110,7 @@ def init_test_users():
                 'hourly_rate': 50.0,
                 'service_areas': [1, 2],
                 'service_types': [1, 2],
-                'verification_status': 'approved',
-                'verified_at': datetime.utcnow()
+                'verification_status': 'approved'
             }
         }
     ]
@@ -107,35 +118,40 @@ def init_test_users():
     for user_data in test_users:
         existing = User.query.filter_by(username=user_data['username']).first()
         if not existing:
-            user = User(
-                username=user_data['username'],
-                email=user_data['email'],
-                phone=user_data['phone'],
-                real_name=user_data['real_name'],
-                role=user_data['role'],
-                status='active'
-            )
-            user.set_password(user_data['password'])
-            db.session.add(user)
-            db.session.flush()
-            
-            if user_data['role'] == 'worker' and user_data.get('worker_profile'):
-                wp_data = user_data['worker_profile']
-                wp = WorkerProfile(
-                    user_id=user.id,
-                    description=wp_data['description'],
-                    experience_years=wp_data['experience_years'],
-                    hourly_rate=wp_data['hourly_rate'],
-                    service_areas=wp_data['service_areas'],
-                    service_types=wp_data['service_types'],
-                    verification_status=wp_data['verification_status'],
-                    verified_at=wp_data['verified_at'],
-                    is_available=True
+            try:
+                user = User(
+                    username=user_data['username'],
+                    email=user_data['email'],
+                    phone=user_data['phone'],
+                    real_name=user_data['real_name'],
+                    role=user_data['role'],
+                    status='active'
                 )
-                db.session.add(wp)
-            
-            db.session.commit()
-            print(f'创建测试用户: {user_data["username"]} / {user_data["password"]}')
+                user.set_password(user_data['password'])
+                db.session.add(user)
+                db.session.flush()
+                
+                if user_data['role'] == 'worker' and user_data.get('worker_profile'):
+                    wp_data = user_data['worker_profile']
+                    wp = WorkerProfile(
+                        user_id=user.id,
+                        description=wp_data['description'],
+                        experience_years=wp_data['experience_years'],
+                        hourly_rate=wp_data['hourly_rate'],
+                        service_areas=wp_data['service_areas'],
+                        service_types=wp_data['service_types'],
+                        verification_status=wp_data['verification_status'],
+                        verified_at=utcnow() if wp_data['verification_status'] == 'approved' else None,
+                        is_available=True
+                    )
+                    db.session.add(wp)
+                
+                db.session.commit()
+                print(f'创建测试用户: {user_data["username"]} / {user_data["password"]}')
+            except Exception as e:
+                db.session.rollback()
+                print(f'[错误] 创建用户 {user_data["username"]} 失败: {str(e)}')
+                raise
         else:
             print(f'测试用户已存在: {user_data["username"]}')
 

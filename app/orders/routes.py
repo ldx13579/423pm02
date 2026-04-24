@@ -2,7 +2,8 @@ from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from app.orders import orders
 from app import db
-from app.models import User, WorkerProfile, Order, Bid, ServiceTracking, ServiceType
+from app.models import User, WorkerProfile, Order, Bid, ServiceTracking, ServiceType, utcnow
+from app.utils import validate_coordinates, validate_latitude, validate_longitude
 from datetime import datetime
 import random
 import string
@@ -42,6 +43,16 @@ def create_order():
             'message': '时间格式错误'
         }), 400
     
+    latitude = data.get('latitude')
+    longitude = data.get('longitude')
+    if latitude is not None or longitude is not None:
+        is_valid, error_msg = validate_coordinates(latitude, longitude)
+        if not is_valid:
+            return jsonify({
+                'success': False,
+                'message': f'坐标参数错误: {error_msg}'
+            }), 400
+    
     order_no = generate_order_no()
     
     order = Order(
@@ -51,8 +62,8 @@ def create_order():
         title=data['title'],
         description=data.get('description', ''),
         service_address=data['service_address'],
-        service_latitude=data.get('latitude'),
-        service_longitude=data.get('longitude'),
+        service_latitude=latitude,
+        service_longitude=longitude,
         expected_start_time=expected_start_time,
         expected_duration=data.get('expected_duration', 1),
         budget=data.get('budget', 0.0),
@@ -305,7 +316,7 @@ def select_worker(order_id):
         }), 404
     
     selected_bid.is_selected = True
-    selected_bid.selected_at = datetime.utcnow()
+    selected_bid.selected_at = utcnow()
     selected_bid.status = 'selected'
     
     other_bids = Bid.query.filter(

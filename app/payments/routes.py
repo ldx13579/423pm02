@@ -2,7 +2,7 @@ from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from app.payments import payments
 from app import db
-from app.models import User, WorkerProfile, Order, Payment, Settlement
+from app.models import User, WorkerProfile, Order, Payment, Settlement, utcnow
 from datetime import datetime
 import random
 import string
@@ -67,7 +67,7 @@ def pay_order(order_id):
         amount=order.total_amount,
         payment_method=payment_method,
         status='paid',
-        paid_at=datetime.utcnow()
+        paid_at=utcnow()
     )
     
     order.payment_status = 'paid'
@@ -324,7 +324,7 @@ def pay_settlement(settlement_id):
         }), 400
     
     settlement.status = 'paid'
-    settlement.paid_at = datetime.utcnow()
+    settlement.paid_at = utcnow()
     
     db.session.commit()
     
