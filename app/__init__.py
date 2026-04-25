@@ -43,6 +43,18 @@ def create_app(config_name='default'):
     from app.payments import payments as payments_blueprint
     app.register_blueprint(payments_blueprint, url_prefix='/api/payments')
     
+    from app.reviews import reviews as reviews_blueprint
+    app.register_blueprint(reviews_blueprint, url_prefix='/api/reviews')
+    
+    from app.video_calls import video_calls as video_calls_blueprint
+    app.register_blueprint(video_calls_blueprint, url_prefix='/api/video-calls')
+    
+    from app.packages import packages as packages_blueprint
+    app.register_blueprint(packages_blueprint, url_prefix='/api/packages')
+    
+    from app.recurring import recurring as recurring_blueprint
+    app.register_blueprint(recurring_blueprint, url_prefix='/api/recurring')
+    
     return app
 
 @login_manager.user_loader

@@ -293,3 +293,209 @@ class Settlement(db.Model):
     
     def __repr__(self):
         return f'<Settlement {self.settlement_no}>'
+
+
+class Review(db.Model):
+    __tablename__ = 'reviews'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False)
+    
+    from_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    to_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    
+    review_type = db.Column(db.String(20), nullable=False)
+    
+    rating = db.Column(db.Integer, nullable=False)
+    content = db.Column(db.Text)
+    tags = db.Column(db.JSON)
+    
+    is_anonymous = db.Column(db.Boolean, default=False)
+    is_hidden = db.Column(db.Boolean, default=False)
+    
+    reply_id = db.Column(db.Integer, db.ForeignKey('reviews.id'))
+    reply_content = db.Column(db.Text)
+    replied_at = db.Column(db.DateTime)
+    
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+    
+    order = db.relationship('Order', backref='reviews', lazy=True)
+    from_user = db.relationship('User', foreign_keys=[from_user_id], backref='sent_reviews', lazy=True)
+    to_user = db.relationship('User', foreign_keys=[to_user_id], backref='received_reviews', lazy=True)
+    replies = db.relationship('Review', backref=db.backref('parent', remote_side=[id]), lazy=True)
+    
+    def __repr__(self):
+        return f'<Review {self.id} Order {self.order_id}>'
+
+
+class VideoCall(db.Model):
+    __tablename__ = 'video_calls'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    call_no = db.Column(db.String(32), unique=True, index=True, nullable=False)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False)
+    
+    caller_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    receiver_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    
+    channel_name = db.Column(db.String(64), unique=True, nullable=False)
+    token = db.Column(db.Text)
+    
+    status = db.Column(db.String(20), default='pending')
+    
+    started_at = db.Column(db.DateTime)
+    ended_at = db.Column(db.DateTime)
+    duration = db.Column(db.Integer, default=0)
+    
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+    
+    order = db.relationship('Order', backref='video_calls', lazy=True)
+    caller = db.relationship('User', foreign_keys=[caller_id], backref='initiated_calls', lazy=True)
+    receiver = db.relationship('User', foreign_keys=[receiver_id], backref='received_calls', lazy=True)
+    
+    def generate_call_no(self):
+        now = datetime.now()
+        import random
+        import string
+        random_str = ''.join(random.choices(string.digits, k=6))
+        return f"VC{now.strftime('%Y%m%d%H%M%S')}{random_str}"
+    
+    def __repr__(self):
+        return f'<VideoCall {self.call_no}>'
+
+
+class ServicePackage(db.Model):
+    __tablename__ = 'service_packages'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    
+    name = db.Column(db.String(128), nullable=False)
+    description = db.Column(db.Text)
+    icon = db.Column(db.String(256))
+    
+    is_default = db.Column(db.Boolean, default=False)
+    is_active = db.Column(db.Boolean, default=True)
+    
+    sort_order = db.Column(db.Integer, default=0)
+    
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+    
+    user = db.relationship('User', backref='service_packages', lazy=True)
+    items = db.relationship('PackageItem', backref='package', lazy='dynamic', cascade='all, delete-orphan')
+    
+    def calculate_total_price(self):
+        total = 0.0
+        for item in self.items:
+            if item.service_type:
+                total += item.service_type.base_price * item.quantity
+        return total
+    
+    def __repr__(self):
+        return f'<ServicePackage {self.name}>'
+
+
+class PackageItem(db.Model):
+    __tablename__ = 'package_items'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    package_id = db.Column(db.Integer, db.ForeignKey('service_packages.id'), nullable=False)
+    service_type_id = db.Column(db.Integer, db.ForeignKey('service_types.id'), nullable=False)
+    
+    quantity = db.Column(db.Integer, default=1)
+    duration_hours = db.Column(db.Float, default=1.0)
+    custom_price = db.Column(db.Float)
+    
+    notes = db.Column(db.String(256))
+    
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+    
+    service_type = db.relationship('ServiceType', backref='package_items', lazy=True)
+    
+    def __repr__(self):
+        return f'<PackageItem {self.id} Package {self.package_id}>'
+
+
+class RecurringOrder(db.Model):
+    __tablename__ = 'recurring_orders'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    recurring_no = db.Column(db.String(32), unique=True, index=True, nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    
+    title = db.Column(db.String(128), nullable=False)
+    description = db.Column(db.Text)
+    
+    service_type_id = db.Column(db.Integer, db.ForeignKey('service_types.id'))
+    service_area_id = db.Column(db.Integer, db.ForeignKey('service_areas.id'))
+    service_address = db.Column(db.String(256))
+    service_latitude = db.Column(db.Float)
+    service_longitude = db.Column(db.Float)
+    
+    package_id = db.Column(db.Integer, db.ForeignKey('service_packages.id'))
+    
+    frequency_type = db.Column(db.String(20), nullable=False)
+    frequency_value = db.Column(db.Integer, default=1)
+    
+    week_days = db.Column(db.JSON)
+    month_days = db.Column(db.JSON)
+    
+    start_time = db.Column(db.String(10), nullable=False)
+    duration_hours = db.Column(db.Float, default=2.0)
+    
+    start_date = db.Column(db.Date, nullable=False)
+    end_date = db.Column(db.Date)
+    max_occurrences = db.Column(db.Integer)
+    
+    last_generated_at = db.Column(db.DateTime)
+    next_generation_at = db.Column(db.DateTime)
+    
+    budget_per_order = db.Column(db.Float, default=0.0)
+    payment_method = db.Column(db.String(20), default='postpaid')
+    
+    status = db.Column(db.String(20), default='active')
+    pause_reason = db.Column(db.String(256))
+    paused_at = db.Column(db.DateTime)
+    
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+    
+    user = db.relationship('User', backref='recurring_orders', lazy=True)
+    service_type = db.relationship('ServiceType', backref='recurring_orders', lazy=True)
+    service_area = db.relationship('ServiceArea', backref='recurring_orders', lazy=True)
+    package = db.relationship('ServicePackage', backref='recurring_orders', lazy=True)
+    generated_orders = db.relationship('GeneratedOrder', backref='recurring_order', lazy='dynamic', cascade='all, delete-orphan')
+    
+    def generate_recurring_no(self):
+        now = datetime.now()
+        import random
+        import string
+        random_str = ''.join(random.choices(string.digits, k=6))
+        return f"RO{now.strftime('%Y%m%d%H%M%S')}{random_str}"
+    
+    def __repr__(self):
+        return f'<RecurringOrder {self.recurring_no}>'
+
+
+class GeneratedOrder(db.Model):
+    __tablename__ = 'generated_orders'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    recurring_order_id = db.Column(db.Integer, db.ForeignKey('recurring_orders.id'), nullable=False)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False)
+    
+    scheduled_date = db.Column(db.Date, nullable=False)
+    scheduled_time = db.Column(db.String(10), nullable=False)
+    
+    occurrence_number = db.Column(db.Integer, nullable=False)
+    
+    created_at = db.Column(db.DateTime, default=utcnow)
+    
+    order = db.relationship('Order', backref='generated_from', uselist=False, lazy=True)
+    
+    def __repr__(self):
+        return f'<GeneratedOrder {self.id} Recurring {self.recurring_order_id}>'
