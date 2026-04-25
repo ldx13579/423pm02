@@ -14,6 +14,19 @@ def generate_order_no():
     return f"HK{now.strftime('%Y%m%d%H%M%S')}{random_str}"
 
 
+def check_package_availability(package):
+    unavailable_services = []
+    for item in package.items:
+        service_type = item.service_type
+        if not service_type:
+            unavailable_services.append(f"服务项 ID:{item.id} 关联的服务类型不存在")
+        elif not service_type.is_active:
+            unavailable_services.append(f"服务 '{service_type.name}' 已停用")
+    
+    can_use = (package.is_active and len(unavailable_services) == 0)
+    return can_use, unavailable_services
+
+
 @packages.route('', methods=['GET'])
 @jwt_required()
 def get_my_packages():
@@ -38,20 +51,24 @@ def get_my_packages():
     result = []
     for package in packages:
         total_price = package.calculate_total_price()
+        can_use, unavailable_services = check_package_availability(package)
         
         items = []
         for item in package.items:
             service_type = item.service_type
+            item_can_use = service_type and service_type.is_active
             items.append({
                 'id': item.id,
                 'service_type_id': item.service_type_id,
                 'service_type_name': service_type.name if service_type else None,
                 'service_type_base_price': service_type.base_price if service_type else None,
+                'service_type_is_active': service_type.is_active if service_type else False,
                 'quantity': item.quantity,
                 'duration_hours': item.duration_hours,
                 'custom_price': item.custom_price,
                 'notes': item.notes,
-                'item_price': item.custom_price or (service_type.base_price * item.quantity if service_type else 0.0)
+                'item_price': item.custom_price or (service_type.base_price * item.quantity if service_type else 0.0),
+                'can_use': item_can_use
             })
         
         result.append({
@@ -61,6 +78,8 @@ def get_my_packages():
             'icon': package.icon,
             'is_default': package.is_default,
             'is_active': package.is_active,
+            'can_use': can_use,
+            'unavailable_services': unavailable_services,
             'sort_order': package.sort_order,
             'total_price': total_price,
             'items_count': package.items.count(),
@@ -103,21 +122,25 @@ def get_package_detail(package_id):
         }), 403
     
     total_price = package.calculate_total_price()
+    can_use, unavailable_services = check_package_availability(package)
     
     items = []
     for item in package.items:
         service_type = item.service_type
+        item_can_use = service_type and service_type.is_active
         items.append({
             'id': item.id,
             'service_type_id': item.service_type_id,
             'service_type_name': service_type.name if service_type else None,
             'service_type_base_price': service_type.base_price if service_type else None,
             'service_type_price_unit': service_type.price_unit if service_type else None,
+            'service_type_is_active': service_type.is_active if service_type else False,
             'quantity': item.quantity,
             'duration_hours': item.duration_hours,
             'custom_price': item.custom_price,
             'notes': item.notes,
-            'item_price': item.custom_price or (service_type.base_price * item.quantity if service_type else 0.0)
+            'item_price': item.custom_price or (service_type.base_price * item.quantity if service_type else 0.0),
+            'can_use': item_can_use
         })
     
     return jsonify({
@@ -129,6 +152,8 @@ def get_package_detail(package_id):
             'icon': package.icon,
             'is_default': package.is_default,
             'is_active': package.is_active,
+            'can_use': can_use,
+            'unavailable_services': unavailable_services,
             'sort_order': package.sort_order,
             'total_price': total_price,
             'items_count': len(items),

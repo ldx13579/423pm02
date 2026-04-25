@@ -22,7 +22,7 @@ def generate_recurring_no():
     return f"RO{now.strftime('%Y%m%d%H%M%S')}{random_str}"
 
 
-def calculate_next_occurrence(recurring_order, from_date=None):
+def calculate_next_occurrence(recurring_order, from_date=None, include_from_date=True):
     if from_date is None:
         from_date = date.today()
     
@@ -37,10 +37,17 @@ def calculate_next_occurrence(recurring_order, from_date=None):
                 target_weekday = i
                 current_weekday = from_date.weekday()
                 days_diff = (target_weekday - current_weekday + 7) % 7
+                
                 if days_diff == 0:
-                    days_diff = 7
-                next_date = from_date + timedelta(days=days_diff)
-                days_until_next[next_date] = day
+                    if include_from_date:
+                        next_date = from_date
+                        days_until_next[next_date] = day
+                    else:
+                        next_date = from_date + timedelta(days=7)
+                        days_until_next[next_date] = day
+                else:
+                    next_date = from_date + timedelta(days=days_diff)
+                    days_until_next[next_date] = day
         
         if days_until_next:
             next_date = min(days_until_next.keys())
@@ -63,18 +70,33 @@ def calculate_next_occurrence(recurring_order, from_date=None):
         if not month_days:
             return None
         
-        next_month = from_date.replace(day=1)
-        if from_date.day > max(month_days, default=1):
-            next_month = (next_month + timedelta(days=32)).replace(day=1)
+        if include_from_date:
+            next_month = from_date.replace(day=1)
+        else:
+            next_month = from_date.replace(day=1) + timedelta(days=32)
+            next_month = next_month.replace(day=1)
         
         possible_dates = []
         for day in month_days:
             try:
                 next_date = next_month.replace(day=day)
-                if next_date >= from_date:
+                if include_from_date:
+                    if next_date >= from_date:
+                        possible_dates.append(next_date)
+                else:
                     possible_dates.append(next_date)
             except ValueError:
                 pass
+        
+        if not possible_dates:
+            next_month = next_month + timedelta(days=32)
+            next_month = next_month.replace(day=1)
+            for day in month_days:
+                try:
+                    next_date = next_month.replace(day=day)
+                    possible_dates.append(next_date)
+                except ValueError:
+                    pass
         
         if possible_dates:
             next_date = min(possible_dates)
@@ -93,10 +115,17 @@ def calculate_next_occurrence(recurring_order, from_date=None):
             return next_date
     
     elif recurring_order.frequency_type == 'daily':
-        next_date = from_date + timedelta(days=recurring_order.frequency_value)
+        if include_from_date:
+            next_date = from_date
+        else:
+            next_date = from_date + timedelta(days=recurring_order.frequency_value)
         
         if recurring_order.start_date and next_date < recurring_order.start_date:
-            return None
+            if include_from_date:
+                next_date = recurring_order.start_date
+            else:
+                return None
+        
         if recurring_order.end_date and next_date > recurring_order.end_date:
             return None
         
@@ -163,7 +192,7 @@ def create_order_from_recurring(recurring_order, scheduled_date):
     
     db.session.add(generated_order)
     
-    next_occurrence = calculate_next_occurrence(recurring_order, scheduled_date)
+    next_occurrence = calculate_next_occurrence(recurring_order, scheduled_date, include_from_date=False)
     if next_occurrence:
         recurring_order.next_generation_at = datetime.combine(next_occurrence, datetime.min.time())
     else:
@@ -469,7 +498,7 @@ def create_recurring_order():
             status='active'
         )
         
-        next_occurrence = calculate_next_occurrence(ro, start_date - timedelta(days=1))
+        next_occurrence = calculate_next_occurrence(ro, start_date)
         if next_occurrence:
             ro.next_generation_at = datetime.combine(next_occurrence, datetime.min.time())
         
