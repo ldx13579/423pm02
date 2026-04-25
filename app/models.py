@@ -29,6 +29,9 @@ class User(UserMixin, db.Model):
     real_name = db.Column(db.String(64))
     id_card = db.Column(db.String(20))
     
+    avg_employer_rating = db.Column(db.Float, default=0.0)
+    employer_review_count = db.Column(db.Integer, default=0)
+    
     created_at = db.Column(db.DateTime, default=utcnow)
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     
@@ -355,6 +358,16 @@ class VideoCall(db.Model):
     caller = db.relationship('User', foreign_keys=[caller_id], backref='initiated_calls', lazy=True)
     receiver = db.relationship('User', foreign_keys=[receiver_id], backref='received_calls', lazy=True)
     
+    caller_joined = db.Column(db.Boolean, default=False)
+    caller_joined_at = db.Column(db.DateTime)
+    receiver_joined = db.Column(db.Boolean, default=False)
+    receiver_joined_at = db.Column(db.DateTime)
+    
+    timeout_minutes = db.Column(db.Integer, default=5)
+    expired_at = db.Column(db.DateTime)
+    
+    reconnect_count = db.Column(db.Integer, default=0)
+    
     def generate_call_no(self):
         now = datetime.now()
         import random
@@ -362,8 +375,33 @@ class VideoCall(db.Model):
         random_str = ''.join(random.choices(string.digits, k=6))
         return f"VC{now.strftime('%Y%m%d%H%M%S')}{random_str}"
     
+    def is_expired(self):
+        if self.expired_at and self.status in ['pending', 'active']:
+            return datetime.now() > self.expired_at
+        return False
+    
     def __repr__(self):
         return f'<VideoCall {self.call_no}>'
+
+
+class VideoCallEvent(db.Model):
+    __tablename__ = 'video_call_events'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    video_call_id = db.Column(db.Integer, db.ForeignKey('video_calls.id'), nullable=False)
+    
+    event_type = db.Column(db.String(50), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    
+    event_data = db.Column(db.JSON)
+    
+    created_at = db.Column(db.DateTime, default=utcnow)
+    
+    video_call = db.relationship('VideoCall', backref='events', lazy=True)
+    user = db.relationship('User', backref='call_events', lazy=True)
+    
+    def __repr__(self):
+        return f'<VideoCallEvent {self.id} {self.event_type}>'
 
 
 class ServicePackage(db.Model):

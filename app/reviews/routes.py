@@ -195,6 +195,26 @@ def create_review(order_id):
             ).scalar()
             worker.avg_rating = round(float(avg_rating) if avg_rating else 0.0, 2)
             db.session.commit()
+    elif review_type == 'to_employer':
+        employer = User.query.get(to_user_id)
+        if employer:
+            avg_rating = db.session.query(
+                func.avg(Review.rating)
+            ).filter(
+                Review.to_user_id == to_user_id,
+                Review.review_type == 'to_employer',
+                Review.is_hidden == False
+            ).scalar()
+            review_count = db.session.query(
+                func.count(Review.id)
+            ).filter(
+                Review.to_user_id == to_user_id,
+                Review.review_type == 'to_employer',
+                Review.is_hidden == False
+            ).scalar()
+            employer.avg_employer_rating = round(float(avg_rating) if avg_rating else 0.0, 2)
+            employer.employer_review_count = int(review_count) if review_count else 0
+            db.session.commit()
     
     return jsonify({
         'success': True,
@@ -469,5 +489,201 @@ def get_my_reviews():
                 'total': pagination.total,
                 'pages': pagination.pages
             }
+        }
+    }), 200
+
+
+@reviews.route('/pending-to-review', methods=['GET'])
+@jwt_required()
+def get_pending_to_review():
+    user_id = get_jwt_identity()
+    user = User.query.get(user_id)
+    
+    if not user:
+        return jsonify({
+            'success': False,
+            'message': '用户不存在'
+        }), 404
+    
+    is_worker = user.is_worker()
+    worker_profile = user.worker_profile if is_worker else None
+    
+    if is_worker and not worker_profile:
+        return jsonify({
+            'success': False,
+            'message': '家政人员资料不存在'
+        }), 404
+    
+    from sqlalchemy import and_
+    
+    if is_worker:
+        orders = Order.query.filter(
+            Order.assigned_worker_id == worker_profile.id,
+            Order.status == 'completed'
+        ).all()
+    else:
+        orders = Order.query.filter(
+            Order.user_id == user.id,
+            Order.status == 'completed'
+        ).all()
+    
+    pending_orders = []
+    for order in orders:
+        has_reviewed = Review.query.filter_by(
+            order_id=order.id,
+            from_user_id=user.id
+        ).first()
+        
+        if not has_reviewed:
+            service_type = order.service_type
+            if is_worker:
+                employer = order.user
+                other_user_info = {
+                    'user_id': employer.id,
+                    'user_name': employer.real_name or employer.username,
+                    'user_phone': employer.phone,
+                    'avg_rating': employer.avg_employer_rating,
+                    'review_count': employer.employer_review_count
+                }
+                review_type = 'to_employer'
+            else:
+                worker = None
+                if order.assigned_worker_id:
+                    worker = WorkerProfile.query.get(order.assigned_worker_id)
+                other_user_info = {
+                    'worker_id': worker.id if worker else None,
+                    'user_name': worker.user.real_name or worker.user.username if worker and worker.user else None,
+                    'user_phone': worker.user.phone if worker and worker.user else None,
+                    'avg_rating': worker.avg_rating if worker else 0.0,
+                    'review_count': worker.review_count if worker else 0
+                }
+                review_type = 'to_worker'
+            
+            pending_orders.append({
+                'order_id': order.id,
+                'order_no': order.order_no,
+                'title': order.title,
+                'service_type_name': service_type.name if service_type else None,
+                'service_address': order.service_address,
+                'actual_start_time': order.actual_start_time.isoformat() if order.actual_start_time else None,
+                'actual_end_time': order.actual_end_time.isoformat() if order.actual_end_time else None,
+                'total_amount': order.total_amount,
+                'other_user_info': other_user_info,
+                'review_type': review_type,
+                'can_review': True
+            })
+    
+    return jsonify({
+        'success': True,
+        'data': {
+            'pending_orders': pending_orders,
+            'total': len(pending_orders)
+        }
+    }), 200
+
+
+@reviews.route('/tags', methods=['GET'])
+@jwt_required()
+def get_review_tags():
+    review_type = request.args.get('type', 'to_worker')
+    
+    worker_tags = [
+        {'id': 'punctual', 'name': '准时到达', 'category': 'timeliness'},
+        {'id': 'clean', 'name': '打扫干净', 'category': 'quality'},
+        {'id': 'professional', 'name': '专业高效', 'category': 'quality'},
+        {'id': 'friendly', 'name': '态度友好', 'category': 'attitude'},
+        {'id': 'careful', 'name': '细致周到', 'category': 'quality'},
+        {'id': 'fast', 'name': '速度快', 'category': 'efficiency'},
+        {'id': 'recommend', 'name': '值得推荐', 'category': 'overall'}
+    ]
+    
+    employer_tags = [
+        {'id': 'friendly', 'name': '雇主友好', 'category': 'attitude'},
+        {'id': 'clear_requirements', 'name': '要求明确', 'category': 'communication'},
+        {'id': 'respectful', 'name': '尊重他人', 'category': 'attitude'},
+        {'id': 'timely_payment', 'name': '及时付款', 'category': 'payment'},
+        {'id': 'good_environment', 'name': '环境良好', 'category': 'environment'},
+        {'id': 'easy_communication', 'name': '沟通顺畅', 'category': 'communication'},
+        {'id': 'recommend', 'name': '值得合作', 'category': 'overall'}
+    ]
+    
+    if review_type == 'to_employer':
+        tags = employer_tags
+    else:
+        tags = worker_tags
+    
+    return jsonify({
+        'success': True,
+        'data': {
+            'review_type': review_type,
+            'tags': tags
+        }
+    }), 200
+
+
+@reviews.route('/employer/<int:user_id>/credit', methods=['GET'])
+@jwt_required()
+def get_employer_credit(user_id):
+    user = User.query.get(user_id)
+    
+    if not user:
+        return jsonify({
+            'success': False,
+            'message': '用户不存在'
+        }), 404
+    
+    reviews = Review.query.filter_by(
+        to_user_id=user.id,
+        review_type='to_employer',
+        is_hidden=False
+    ).order_by(Review.created_at.desc()).limit(10).all()
+    
+    review_stats = db.session.query(
+        func.avg(Review.rating).label('avg_rating'),
+        func.count(Review.id).label('total_count'),
+        func.sum(func.case((Review.rating == 5, 1), else_=0)).label('five_star_count'),
+        func.sum(func.case((Review.rating == 4, 1), else_=0)).label('four_star_count'),
+        func.sum(func.case((Review.rating == 3, 1), else_=0)).label('three_star_count'),
+        func.sum(func.case((Review.rating == 2, 1), else_=0)).label('two_star_count'),
+        func.sum(func.case((Review.rating == 1, 1), else_=0)).label('one_star_count')
+    ).filter(
+        Review.to_user_id == user.id,
+        Review.review_type == 'to_employer',
+        Review.is_hidden == False
+    ).first()
+    
+    result_reviews = []
+    for review in reviews:
+        from_user = review.from_user
+        result_reviews.append({
+            'id': review.id,
+            'order_id': review.order_id,
+            'from_user_id': review.from_user_id,
+            'from_user_name': from_user.real_name or from_user.username if from_user else None,
+            'rating': review.rating,
+            'content': review.content,
+            'tags': review.tags,
+            'reply_content': review.reply_content,
+            'replied_at': review.replied_at.isoformat() if review.replied_at else None,
+            'created_at': review.created_at.isoformat() if review.created_at else None
+        })
+    
+    stats = review_stats._asdict() if review_stats else {}
+    
+    return jsonify({
+        'success': True,
+        'data': {
+            'user_id': user.id,
+            'user_name': user.real_name or user.username,
+            'avg_employer_rating': user.avg_employer_rating,
+            'employer_review_count': user.employer_review_count,
+            'rating_distribution': {
+                '5': int(stats.get('five_star_count', 0)),
+                '4': int(stats.get('four_star_count', 0)),
+                '3': int(stats.get('three_star_count', 0)),
+                '2': int(stats.get('two_star_count', 0)),
+                '1': int(stats.get('one_star_count', 0))
+            },
+            'recent_reviews': result_reviews
         }
     }), 200
